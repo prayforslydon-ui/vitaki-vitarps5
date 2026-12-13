@@ -1,0 +1,37 @@
+name: Build Horizon Launcher
+
+on:
+  push:
+    branches: [launcher]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:2026.08-20260815
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make sure vita2d and its libraries are installed
+        shell: bash
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          export PATH=$VITASDK/bin:$PATH
+          for pkg in zlib libpng libjpeg-turbo freetype libvita2d; do
+            vdpm "$pkg" || echo "vdpm $pkg: already present or not needed"
+          done
+          ls $VITASDK/arm-vita-eabi/lib | grep -E "vita2d|png|freetype|jpeg" || true
+
+      - name: Build
+        shell: bash
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          export PATH=$VITASDK/bin:$PATH
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HorizonLauncher
+          path: build/horizon_launcher.vpk
+          if-no-files-found: error
