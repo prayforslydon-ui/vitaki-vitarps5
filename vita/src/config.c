@@ -44,6 +44,7 @@ static void config_set_defaults(VitaChiakiConfig *cfg, bool circle_btn_confirm_d
   cfg->psn_client_duid = NULL;
   cfg->psn_auth_provenance = 0;
   cfg->latency_mode_migration = 0;
+  cfg->opt_defaults_migration = 0;
   cfg->psn_remoteplay_enabled = false;
   cfg->auto_discovery = true;
   cfg->resolution = CHIAKI_VIDEO_RESOLUTION_PRESET_540p;
@@ -60,7 +61,10 @@ static void config_set_defaults(VitaChiakiConfig *cfg, bool circle_btn_confirm_d
   cfg->stretch_video = false;
   cfg->send_actual_start_bitrate = true;
   cfg->clamp_soft_restart_bitrate = true;
-  cfg->submit_on_missing_ref = false;
+  cfg->submit_on_missing_ref = true;  // VitaRPS5-opt: drift instead of freezing until the next IDR
+  cfg->adaptive_bitrate = true;       // VitaRPS5-opt
+  cfg->congestion_loss_cap_percent =
+      10;  // VitaRPS5-opt: same as the stock CONGESTION_MAX_REPORTED_LOSS
   cfg->background = VITA_BACKGROUND_WAVES;
   cfg->background_blur = VITA_BACKGROUND_BLUR_NONE;
   cfg->background_blur_glyphs = VITA_BACKGROUND_BLUR_NONE;
@@ -381,6 +385,14 @@ static void parse_basic_settings(VitaChiakiConfig *cfg, toml_table_t *settings,
   if (datum.ok)
     cfg->latency_mode_migration = (int)datum.u.i;
 
+  datum = toml_int_in(settings, "opt_defaults_migration");
+  if (datum.ok)
+    cfg->opt_defaults_migration = (int)datum.u.i;
+
+  datum = toml_int_in(settings, "congestion_loss_cap_percent");
+  if (datum.ok && datum.u.i >= 1 && datum.u.i <= 50)
+    cfg->congestion_loss_cap_percent = (int)datum.u.i;
+
   datum = toml_int_in(settings, "controller_map_id");
   if (datum.ok)
     cfg->controller_map_id = datum.u.i;
@@ -491,7 +503,8 @@ static void parse_bool_settings_with_migration(VitaChiakiConfig *cfg, toml_table
       {"stretch_video", false, &cfg->stretch_video},
       {"send_actual_start_bitrate", true, &cfg->send_actual_start_bitrate},
       {"clamp_soft_restart_bitrate", true, &cfg->clamp_soft_restart_bitrate},
-      {"submit_on_missing_ref", false, &cfg->submit_on_missing_ref},
+      {"submit_on_missing_ref", true, &cfg->submit_on_missing_ref},
+      {"adaptive_bitrate", true, &cfg->adaptive_bitrate},
       {"show_button_hints", true, &cfg->show_button_hints},
       {"psn_remoteplay_enabled", false, &cfg->psn_remoteplay_enabled},
       {"enable_logging", false, &cfg->logging.enabled},
@@ -561,6 +574,22 @@ static void migrate_latency_mode(VitaChiakiConfig *cfg, bool *migrated) {
   *migrated = true;
 }
 
+/*
+ * migrate_opt_defaults — One-time migration of the optimised build.
+ *
+ * Every build writes every bool setting back to the TOML, so an existing install has
+ * submit_on_missing_ref = false saved even though nobody chose it. Turn it on once (a lost
+ * reference then drifts until the next I-slice instead of freezing the picture); the marker
+ * stops this from overriding a later explicit choice.
+ */
+static void migrate_opt_defaults(VitaChiakiConfig *cfg, bool *migrated) {
+  if (cfg->opt_defaults_migration >= OPT_DEFAULTS_MIGRATION_CURRENT)
+    return;
+  cfg->submit_on_missing_ref = true;
+  cfg->opt_defaults_migration = OPT_DEFAULTS_MIGRATION_CURRENT;
+  *migrated = true;
+}
+
 static void persist_migrated_config_if_needed(VitaChiakiConfig *cfg, bool migrated_legacy_settings,
                                               bool migrated_root_settings,
                                               bool migrated_plaintext_tokens,
@@ -606,6 +635,7 @@ void config_parse(VitaChiakiConfig *cfg) {
      * would see 0 and wipe the freshly-minted GOOD tokens (GH #204). */
     cfg->psn_auth_provenance = PSN_AUTH_PROVENANCE_CURRENT;
     cfg->latency_mode_migration = LATENCY_MODE_MIGRATION_CURRENT;
+    cfg->opt_defaults_migration = OPT_DEFAULTS_MIGRATION_CURRENT;
     goto config_done;
   }
 
@@ -616,6 +646,7 @@ void config_parse(VitaChiakiConfig *cfg) {
      * current for the same reason as the fresh-install branch above. */
     cfg->psn_auth_provenance = PSN_AUTH_PROVENANCE_CURRENT;
     cfg->latency_mode_migration = LATENCY_MODE_MIGRATION_CURRENT;
+    cfg->opt_defaults_migration = OPT_DEFAULTS_MIGRATION_CURRENT;
     return;
   }
 
@@ -624,6 +655,7 @@ void config_parse(VitaChiakiConfig *cfg) {
      * Same rationale as the two early-outs above. */
     cfg->psn_auth_provenance = PSN_AUTH_PROVENANCE_CURRENT;
     cfg->latency_mode_migration = LATENCY_MODE_MIGRATION_CURRENT;
+    cfg->opt_defaults_migration = OPT_DEFAULTS_MIGRATION_CURRENT;
     toml_free(parsed);
     return;
   }
@@ -652,6 +684,8 @@ void config_parse(VitaChiakiConfig *cfg) {
   parse_latency_mode_with_migration(cfg, settings, parsed, &migrated_legacy_settings,
                                     &migrated_root_settings);
   migrate_latency_mode(cfg, &migrated_latency_mode);
+  bool migrated_opt_defaults = false;
+  migrate_opt_defaults(cfg, &migrated_opt_defaults);
   parse_background(cfg, settings);
   parse_background_blur(cfg, settings);
   parse_theme(cfg, settings);
@@ -673,6 +707,12 @@ void config_parse(VitaChiakiConfig *cfg) {
   persist_migrated_config_if_needed(cfg, migrated_legacy_settings, migrated_root_settings,
                                     migrated_plaintext_tokens, migrated_plaintext_host_keys,
                                     migrated_auth_provenance, migrated_latency_mode);
+  if (migrated_opt_defaults) {
+    LOGD("Optimised-build defaults migration (submit_on_missing_ref=true); rewriting %s",
+         CFG_FILENAME);
+    if (!config_serialize(cfg))
+      LOGE("Failed to persist optimised-build defaults to %s", CFG_FILENAME);
+  }
 
 config_done:
   LOGD(
@@ -831,6 +871,8 @@ static bool config_format_file(VitaChiakiConfig *cfg, char **out_data, size_t *o
   /* Unconditional for the same reason: without the marker the latency-mode migration (GH #420)
    * would reset the user's choice to Max on every boot. */
   fprintf(fp, "latency_mode_migration = %d\n", cfg->latency_mode_migration);
+  fprintf(fp, "opt_defaults_migration = %d\n", cfg->opt_defaults_migration);
+  fprintf(fp, "congestion_loss_cap_percent = %d\n", cfg->congestion_loss_cap_percent);
   fprintf(fp, "controller_map_id = %d\n", cfg->controller_map_id);
   BoolSerializeSpec bool_settings[] = {
       {"circle_btn_confirm", cfg->circle_btn_confirm},
@@ -844,6 +886,7 @@ static bool config_format_file(VitaChiakiConfig *cfg, char **out_data, size_t *o
       {"send_actual_start_bitrate", cfg->send_actual_start_bitrate},
       {"clamp_soft_restart_bitrate", cfg->clamp_soft_restart_bitrate},
       {"submit_on_missing_ref", cfg->submit_on_missing_ref},
+      {"adaptive_bitrate", cfg->adaptive_bitrate},
       {"show_button_hints", cfg->show_button_hints},
       {"psn_remoteplay_enabled", cfg->psn_remoteplay_enabled},
       {"enable_logging", cfg->logging.enabled},

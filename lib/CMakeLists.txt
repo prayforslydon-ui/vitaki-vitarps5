@@ -125,6 +125,10 @@ if(VITARPS5_CONGESTION_PARITY_INCLUSIVE_RECEIVED)
 	target_compile_definitions(chiaki-lib PRIVATE VITARPS5_CONGESTION_PARITY_INCLUSIVE_RECEIVED=1)
 endif()
 
+if(VITARPS5_RECV_PROBES)
+	target_compile_definitions(chiaki-lib PRIVATE VITARPS5_RECV_PROBES=1)
+endif()
+
 if(CMAKE_C_COMPILER_ID STREQUAL GNU OR CMAKE_C_COMPILER_ID STREQUAL Clang)
 	target_compile_options(chiaki-lib PRIVATE -Wall)
 endif()

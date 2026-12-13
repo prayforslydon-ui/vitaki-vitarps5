@@ -307,6 +307,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	stream_connection->takion.stream_connection = stream_connection;
 #endif /* VITARPS5_ENHANCED_RECOVERY */
 
+	// VitaRPS5-opt: loss cap reported to the PS5 (0 = library default, see congestioncontrol.c).
+	stream_connection->congestion_control.loss_cap_percent = session->connect_info.congestion_loss_cap_percent;
 	err = chiaki_congestion_control_start(&stream_connection->congestion_control, &stream_connection->takion, &stream_connection->packet_stats, stream_connection->log);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{

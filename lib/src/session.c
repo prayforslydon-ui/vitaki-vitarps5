@@ -265,6 +265,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_session_init(ChiakiSession *session, Chiaki
 	session->connect_info.video_profile_auto_downgrade = connect_info->video_profile_auto_downgrade;
 	session->connect_info.send_actual_start_bitrate = connect_info->send_actual_start_bitrate;
 	session->connect_info.submit_on_missing_ref = connect_info->submit_on_missing_ref;
+	session->connect_info.congestion_loss_cap_percent = connect_info->congestion_loss_cap_percent; // VitaRPS5-opt
 	session->connect_info.enable_keyboard = connect_info->enable_keyboard;
 	session->connect_info.enable_dualsense = connect_info->enable_dualsense;
 	chiaki_controller_state_set_idle(&session->connect_info.cached_controller_state);

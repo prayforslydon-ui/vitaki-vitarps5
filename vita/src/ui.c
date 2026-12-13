@@ -40,6 +40,7 @@
 #include <psp2/ime_dialog.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/power.h>
 #include <chiaki/base64.h>
 
 #include "context.h"
@@ -948,6 +949,17 @@ void draw_ui() {
         ui_set_vblank_wait(false);
       if (!vita_video_render_latest_frame()) {
         sceKernelDelayThread(1000);  // 1ms sleep to avoid busy-spin
+      }
+      /* VitaRPS5-opt: a cutscene can run for minutes with no button pressed. Without this tick the
+       * system's idle timers dim the screen and can put the Vita to sleep, which drops Wi-Fi and
+       * kills the stream. Reset them about once a second while streaming. */
+      {
+        static uint64_t s_power_tick_last_us = 0;
+        uint64_t power_tick_now_us = sceKernelGetProcessTimeWide();
+        if (power_tick_now_us - s_power_tick_last_us >= 1000000ULL) {
+          sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+          s_power_tick_last_us = power_tick_now_us;
+        }
       }
       // Metrics update runs here so the 1Hz sceNetCtlInetGetInfo probe and
       // diag_mutex trylock are off the Takion recv thread entirely.

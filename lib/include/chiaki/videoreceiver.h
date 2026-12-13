@@ -52,6 +52,7 @@ typedef struct chiaki_video_receiver_t
 	uint16_t last_reported_corrupt_end;
 	bool cur_frame_seen_last_unit;
 	uint64_t cur_frame_first_packet_ms;
+	bool cur_frame_is_intra; // VitaRPS5-opt: frame being flushed is an I-slice (read by the Vita video callback)
 	uint64_t stage_window_start_ms;
 	uint64_t stage_assemble_total_ms;
 	uint64_t stage_submit_total_ms;

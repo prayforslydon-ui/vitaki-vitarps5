@@ -1429,6 +1429,12 @@ static void takion_recvprobe_setup(ChiakiTakion *takion)
 			break;
 		}
 	}
+#if !defined(VITARPS5_RECV_PROBES) || !VITARPS5_RECV_PROBES
+	/* VitaRPS5-opt: PIPE/SOCKQ samples call sceNetGetSockInfo after every blocking wake-up and every
+	 * 64th drained packet. Diagnostic only, so it runs in testing/debug builds (VITARPS5_RECV_PROBES=1)
+	 * and stays off the hot path of release builds. */
+	session->sockq_ok = 0;
+#endif
 #endif
 	session->valid = 1;
 }
@@ -2013,6 +2019,47 @@ static ChiakiErrorCode takion_recv_transient_backoff(ChiakiStopPipe *stop_pipe, 
 
 static ChiakiErrorCode takion_recv(ChiakiTakion *takion, uint8_t *buf, size_t *buf_size, uint64_t timeout_ms)
 {
+#if !defined(_WIN32) && defined(MSG_DONTWAIT)
+	/* VitaRPS5-opt: zero-timeout drain fast path. The drain loop after a blocking wake-up calls this
+	 * once per buffered packet. Going through chiaki_stop_pipe_select_single() costs a select() on two
+	 * sockets (on Vita newlib emulates it on top of SceNet) plus the recv(), for every packet. A
+	 * non-blocking recv() alone answers the same question ("is a packet ready?") in one call. The
+	 * stop pipe does not need to be checked here: the drain is bounded (TAKION_RECV_DRAIN_MAX) and the
+	 * next blocking call goes through the select path, which sees a stop request.
+	 * Anything other than "no data", a transient error or a packet falls through to the original
+	 * select+recv path below so its error handling and logging stay exactly as before. */
+	if(timeout_ms == 0)
+	{
+		int fast_sz = recv(takion->sock, buf, *buf_size, MSG_DONTWAIT);
+		if(fast_sz > 0)
+		{
+			if(takion->transient_recv.consecutive)
+				takion->transient_recv.consecutive = 0;
+			*buf_size = (size_t)fast_sz;
+			return CHIAKI_ERR_SUCCESS;
+		}
+		if(fast_sz < 0)
+		{
+			int fast_errno = errno;
+			if(fast_errno == EAGAIN
+#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
+				|| fast_errno == EWOULDBLOCK
+#endif
+			  )
+				return CHIAKI_ERR_TIMEOUT;
+			if(CHIAKI_SOCKET_RECV_ERR_TRANSIENT)
+			{
+				/* Same zero-timeout contract as the recv-path transient branch below: count, never sleep. */
+				uint64_t now = chiaki_time_now_monotonic_ms();
+				if(takion->transient_recv.consecutive == 0)
+					takion->transient_recv.first_ms = now;
+				takion->transient_recv.consecutive++;
+				return CHIAKI_ERR_TIMEOUT;
+			}
+		}
+		/* fast_sz == 0 or an unexpected error: let the original path below classify and log it. */
+	}
+#endif
 	while(true)
 	{
 		ChiakiErrorCode err = chiaki_stop_pipe_select_single(&takion->stop_pipe, takion->sock, false, timeout_ms);

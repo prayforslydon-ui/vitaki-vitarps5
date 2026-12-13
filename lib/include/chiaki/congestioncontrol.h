@@ -18,6 +18,9 @@ typedef struct chiaki_congestion_control_t
 	ChiakiLog *log;
 	ChiakiThread thread;
 	ChiakiBoolPredCond stop_cond;
+	// VitaRPS5-opt: max loss percent reported to the console, 1-50; anything else = 10 %.
+	// Set by the caller before chiaki_congestion_control_start().
+	uint8_t loss_cap_percent;
 
 	// 1Hz CONGESTION/LOSS aggregate log accumulators (see congestioncontrol.c).
 	// Instance-scoped (not thread-func statics) so concurrent sessions -- each

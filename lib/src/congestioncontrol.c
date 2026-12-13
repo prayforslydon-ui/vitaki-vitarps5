@@ -47,13 +47,18 @@ static void *congestion_control_thread_func(void *user)
 		 * spikes don't cause the PS5 to over-throttle its encoder. */
 		uint64_t raw_reported_lost = reported_lost;
 		uint64_t total = received + reported_lost;
+		/* VitaRPS5-opt: the cap is configurable (congestion_loss_cap_percent, 1-50). A higher cap lets
+		 * the PS5 hear more of the real loss on a crowded link and lower its encoder bitrate. */
+		double max_reported_loss = (control->loss_cap_percent >= 1 && control->loss_cap_percent <= 50)
+			? (double)control->loss_cap_percent / 100.0
+			: CONGESTION_MAX_REPORTED_LOSS;
 		if(total > 0)
 		{
 			double loss_ratio = (double)reported_lost / (double)total;
-			if(loss_ratio > CONGESTION_MAX_REPORTED_LOSS)
+			if(loss_ratio > max_reported_loss)
 			{
-				reported_lost = (uint64_t)(((double)received * CONGESTION_MAX_REPORTED_LOSS)
-					/ (1.0 - CONGESTION_MAX_REPORTED_LOSS));
+				reported_lost = (uint64_t)(((double)received * max_reported_loss)
+					/ (1.0 - max_reported_loss));
 			}
 		}
 
@@ -114,6 +119,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_congestion_control_start(ChiakiCongestionCo
 #else
 	CHIAKI_LOGI(log, "CONGESTION/RECEIVED_MODE parity_inclusive=0 (GH #221 A/B: source units only, baseline since PR #213)");
 #endif
+
+	CHIAKI_LOGI(log, "CONGESTION/LOSS_CAP percent=%u%s", (unsigned int)control->loss_cap_percent,
+		(control->loss_cap_percent >= 1 && control->loss_cap_percent <= 50) ? "" : " (default 10)");
 
 	control->log_accum_received = 0;
 	control->log_accum_raw_lost = 0;

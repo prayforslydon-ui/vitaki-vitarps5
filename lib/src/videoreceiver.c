@@ -310,6 +310,7 @@ CHIAKI_EXPORT void chiaki_video_receiver_init(ChiakiVideoReceiver *video_receive
 	video_receiver->last_reported_corrupt_at_ms = 0;
 	video_receiver->cur_frame_seen_last_unit = false;
 	video_receiver->cur_frame_first_packet_ms = 0;
+	video_receiver->cur_frame_is_intra = false; // VitaRPS5-opt
 	video_receiver->stage_window_start_ms = 0;
 	video_receiver->stage_assemble_total_ms = 0;
 	video_receiver->stage_submit_total_ms = 0;
@@ -762,6 +763,10 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 
 	ChiakiBitstreamSlice slice;
 	bool slice_parsed = chiaki_bitstream_slice(&video_receiver->bitstream, frame, frame_size, &slice);
+	/* VitaRPS5-opt: read by the Vita video callback (same access pattern as cur_frame_first_packet_ms):
+	 * an I-slice does not depend on any earlier frame, so it is a clean picture even when frames were
+	 * lost before it, and must not be held back by the freeze-on-corrupt display rule. */
+	video_receiver->cur_frame_is_intra = slice_parsed && slice.slice_type == CHIAKI_BITSTREAM_SLICE_I;
 	if(slice_parsed)
 	{
 		if(slice.slice_type == CHIAKI_BITSTREAM_SLICE_I)

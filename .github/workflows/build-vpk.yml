@@ -1,0 +1,42 @@
+name: Build VPK (VitaRPS5 optimise)
+
+# Compiles the .vpk on every push and on demand (Actions tab > "Build VPK" > Run workflow).
+# Two builds: "prod" (normal) and "testing" (writes a log to ux0:data/vita-chiaki/ for comparisons).
+# The .vpk files are attached to the run as downloadable artifacts.
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [prod, testing]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Unit test (adaptive start bitrate)
+        if: matrix.profile == 'prod'
+        run: |
+          cc -std=c99 -Wall -Wextra -I vita/include \
+            test/adaptive_bitrate_tests.c vita/src/adaptive_bitrate.c -o /tmp/adaptive_bitrate_tests
+          /tmp/adaptive_bitrate_tests
+
+      - name: Build VPK in the VitaSDK Docker image
+        run: |
+          chmod +x tools/build.sh
+          ./tools/build.sh --env ${{ matrix.profile }}
+
+      - name: Upload VPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VitaRPS5-optimise-${{ matrix.profile }}
+          path: build/vitarps5.vpk
+          if-no-files-found: error

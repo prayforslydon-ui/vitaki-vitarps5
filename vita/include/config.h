@@ -54,6 +54,9 @@ typedef enum vita_chiaki_background_t {
 } VitaChiakiBackground;
 
 /// Settings for the app
+/* VitaRPS5-opt: bump to re-apply migrate_opt_defaults() (vita/src/config.c) once more. */
+#define OPT_DEFAULTS_MIGRATION_CURRENT 1
+
 typedef struct vita_chiaki_config_t {
   int cfg_version;
   // We use a global PSN Account ID so users only have to enter it once
@@ -77,6 +80,7 @@ typedef struct vita_chiaki_config_t {
   int psn_auth_provenance;
   /// Marker of the one-time latency_mode -> Max migration (GH #420), see latency_policy.h
   int latency_mode_migration;
+  int opt_defaults_migration;  // VitaRPS5-opt one-time defaults marker
   bool psn_remoteplay_enabled;
   /// Whether discovery is enabled by default
   bool auto_discovery;
@@ -106,6 +110,8 @@ typedef struct vita_chiaki_config_t {
   bool clamp_soft_restart_bitrate;  // Keep soft restart bitrate <= ~1.5 Mbps
   bool submit_on_missing_ref;       // GH #251 A/B: feed missing-ref P-frames to the decoder (drift)
                                     // instead of freezing for the IDR
+  bool adaptive_bitrate;            // VitaRPS5-opt: learn a start-bitrate ceiling
+  int congestion_loss_cap_percent;  // VitaRPS5-opt: max loss percent sent to the PS5 (1-50, 10)
   VitaChiakiLatencyMode latency_mode;
   VitaLoggingConfig logging;
   VitaChiakiBackground background;                  // Picture behind menus, default Waves

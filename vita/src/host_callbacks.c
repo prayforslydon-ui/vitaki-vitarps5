@@ -128,6 +128,14 @@ static bool host_video_cb_body(uint8_t *buf, size_t buf_size, int32_t frames_los
    * Decode always runs unconditionally to keep the HW decoder DPB reference
    * chain in sync. */
   bool frame_corrupt = (frames_lost > 0) || frame_recovered;
+  /* VitaRPS5-opt: an I-slice references nothing, so the loss before it cannot have damaged it.
+   * Showing it at once (instead of the last good picture for one more frame) ends a freeze one
+   * frame sooner. */
+  if (frame_corrupt && !frame_recovered && context.stream.session_init) {
+    ChiakiVideoReceiver *intra_receiver = context.stream.session.stream_connection.video_receiver;
+    if (intra_receiver && intra_receiver->cur_frame_is_intra)
+      frame_corrupt = false;
+  }
 
   /* Latency investigation (item 1): read the lib-side first-packet-arrival timestamp
    * directly off the video receiver -- same access pattern host_metrics.c already uses

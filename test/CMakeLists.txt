@@ -322,6 +322,15 @@ target_include_directories(latency_policy_tests PRIVATE
 
 add_test(NAME vitarps5_latency_policy_tests COMMAND latency_policy_tests)
 
+# VitaRPS5-opt: adaptive start bitrate (vita/src/adaptive_bitrate.c), pure logic.
+add_executable(adaptive_bitrate_tests adaptive_bitrate_tests.c ../vita/src/adaptive_bitrate.c)
+
+target_include_directories(adaptive_bitrate_tests PRIVATE
+    ${VITARPS5_ROOT}/vita/include
+)
+
+add_test(NAME vitarps5_adaptive_bitrate_tests COMMAND adaptive_bitrate_tests)
+
 # redact_tests.c has its own main() and tests lib/src/redact.c and the redacted hexdump (credentials in log output keep
 # only their first 4 characters, GH #361). ./tools/build.sh test neither builds nor runs it; the
 # native cc command at the top of redact_tests.c is how it is run.

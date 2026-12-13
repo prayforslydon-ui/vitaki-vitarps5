@@ -236,6 +236,8 @@ configure_feature_cmake_args() {
         debug_tools_val=1
     fi
     cmake_args+=("-DVITARPS5_DEBUG_TOOLS=${debug_tools_val}")
+    # VitaRPS5-opt: the PIPE/SOCKQ receive probes ride with the debug tools (testing/debug only).
+    cmake_args+=("-DVITARPS5_RECV_PROBES=$( [ "${debug_tools_val}" = "1" ] && echo ON || echo OFF )")
 
     if [ ${#cmake_args[@]} -gt 0 ]; then
         if [ -n "$CMAKE_EXTRA_FLAGS" ]; then

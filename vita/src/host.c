@@ -10,6 +10,7 @@
 #include "host_quit.h"
 #include "host_constants.h"
 #include "latency_policy.h"
+#include "adaptive_bitrate.h"
 #include "config_internal.h"
 #include "discovery.h"
 #include "audio.h"
@@ -210,6 +211,18 @@ uint32_t host_default_video_profile(ChiakiConnectVideoProfile *profile, bool psn
    * mid-session bitrate renegotiation, so the start value is final. */
   uint32_t uncapped = 0;
   profile->bitrate = latency_policy_start_kbps(context.config.latency_mode, psn_remote, &uncapped);
+  /* VitaRPS5-opt: adaptive start bitrate. The start value is final for the whole session, so a
+   * ceiling learned from earlier sessions of this run (adaptive_bitrate.h) keeps a crowded Wi-Fi
+   * link from losing frames for an entire session. Never raises above the Latency Mode value. */
+  if (context.config.adaptive_bitrate) {
+    uint32_t wanted = profile->bitrate;
+    profile->bitrate = adaptive_bitrate_apply(wanted, profile->max_fps);
+    if (profile->bitrate != wanted)
+      LOGD("Adaptive bitrate: ceiling %u kbps, starting at %u kbps instead of %u kbps",
+           adaptive_bitrate_ceiling_kbps(), profile->bitrate, wanted);
+  } else {
+    adaptive_bitrate_reset();
+  }
   return uncapped;
 }
 
@@ -394,6 +407,8 @@ int host_stream(VitaChiakiHost *host) {
   chiaki_connect_info.video_profile_auto_downgrade = true;
   chiaki_connect_info.send_actual_start_bitrate = context.config.send_actual_start_bitrate;
   chiaki_connect_info.submit_on_missing_ref = context.config.submit_on_missing_ref;
+  chiaki_connect_info.congestion_loss_cap_percent =
+      (uint8_t)context.config.congestion_loss_cap_percent;  // VitaRPS5-opt
   chiaki_connect_info.ps5 = chiaki_target_is_ps5(host->target);
 #if CHIAKI_CAN_USE_HOLEPUNCH
   if (psn_remote) {

@@ -7,6 +7,7 @@
 #include "host_lifecycle.h"
 #include "host_metrics.h"
 #include "host_quit.h"
+#include "adaptive_bitrate.h"
 
 // Defensive include: ChiakiStreamConnectionDisconnectDelivery is already visible
 // transitively via context.h -> stream_state.h -> chiaki/session.h, but include
@@ -21,7 +22,11 @@
 // session. RP_IN_USE holdoff already encodes the measured release time, so recovery waits the
 // same 9 s before the connect (a 3 s wait raced the console and drew RP_IN_USE). A resync after
 // an acked DISCONNECT skips this wait and uses the release polls below instead.
-#define RECOVERY_CONSOLE_RELEASE_DELAY_US ((uint64_t)RETRY_HOLDOFF_RP_IN_USE_MS * 1000ULL)
+// VitaRPS5-opt: the 3 s race above predates the GH #277 release polls. With them, an early attempt
+// that draws RP_IN_USE is re-probed every ~1.25 s (8 polls), so 3 s + 8 polls cover ~13 s, past
+// the slowest release seen on hardware (~11.3 s), while a console that releases in 2-4 s (the
+// common case) is reconnected ~5 s sooner than with the flat 9 s wait.
+#define RECOVERY_CONSOLE_RELEASE_DELAY_US (3 * 1000 * 1000ULL)
 // GH #277: inside a recovery episode an RP_IN_USE refusal means the console has not released the
 // old session yet, and the real release time is unknown (somewhere between ~2.2 s and ~11.3 s
 // after the DISCONNECT ack on hardware). Instead of the 9 s holdoff the refused connect is
@@ -55,6 +60,30 @@ void host_handle_quit_event(ChiakiEvent *event) {
   // the only site that ever sets it true, so a snapshot taken here reflects
   // whether streaming genuinely started this session.
   bool had_streamed = context.stream.is_streaming;
+  /* VitaRPS5-opt: judge the session that just ended for the adaptive start bitrate. Read here,
+   * before the media pipeline shutdown below resets the stream counters. A resync is a deliberate
+   * restart, not a verdict on the link, so it is skipped. */
+  if (had_streamed && !resync_quit && context.config.adaptive_bitrate) {
+    uint64_t end_us = sceKernelGetProcessTimeWide();
+    uint64_t streamed_us =
+        (context.stream.stream_start_us && end_us > context.stream.stream_start_us)
+            ? end_us - context.stream.stream_start_us
+            : 0;
+    bool died_of_transport =
+        event->quit.reason == CHIAKI_QUIT_REASON_STREAM_CONNECTION_TRANSPORT_FAILED;
+    AdaptiveBitrateDecision decision = adaptive_bitrate_on_session_end(
+        context.stream.total_frames_lost, streamed_us, died_of_transport);
+    LOGD(
+        "Adaptive bitrate: session lost=%u frames over %llu ms transport_death=%d -> %s, "
+        "ceiling=%u kbps",
+        context.stream.total_frames_lost, (unsigned long long)(streamed_us / 1000ull),
+        died_of_transport ? 1 : 0,
+        decision == ADAPTIVE_BITRATE_LOWERED   ? "lowered"
+        : decision == ADAPTIVE_BITRATE_RAISED  ? "raised"
+        : decision == ADAPTIVE_BITRATE_CLEARED ? "cleared"
+                                               : "kept",
+        adaptive_bitrate_ceiling_kbps());
+  }
   const char *reason_label = host_quit_reason_label(event->quit.reason);
   LOGE("EventCB CHIAKI_EVENT_QUIT (%s | code=%d \"%s\")",
        event->quit.reason_str ? event->quit.reason_str : "unknown", event->quit.reason,

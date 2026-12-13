@@ -1,6 +1,7 @@
 #include "context.h"
 #include "host_loss_profile.h"
 #include "latency_policy.h"
+#include "adaptive_bitrate.h"
 
 #include <limits.h>
 
@@ -110,10 +111,13 @@ void host_adjust_loss_profile_with_metrics(LossDetectionProfile *profile) {
 
   // The bitrate the stream actually started at: on the Internet/PSN path that is the capped value,
   // so a Max setting capped to 3.5 Mbps is not read as a 40% shortfall.
-  float target_mbps =
-      (float)latency_policy_start_kbps(context.config.latency_mode,
-                                       context.stream.last_connect_used_psn_holepunch, NULL) /
-      1000.0f;
+  unsigned int target_kbps = latency_policy_start_kbps(
+      context.config.latency_mode, context.stream.last_connect_used_psn_holepunch, NULL);
+  /* VitaRPS5-opt: a session started under the adaptive ceiling is not under-delivering. */
+  uint32_t adaptive_ceiling = adaptive_bitrate_ceiling_kbps();
+  if (context.config.adaptive_bitrate && adaptive_ceiling && adaptive_ceiling < target_kbps)
+    target_kbps = adaptive_ceiling;
+  float target_mbps = (float)target_kbps / 1000.0f;
   float measured_mbps = context.stream.measured_bitrate_mbps;
   bool bitrate_known = measured_mbps > 0.01f && target_mbps > 0.0f;
   const uint64_t window_step = 2 * 1000 * 1000ULL;
