@@ -19,6 +19,8 @@ static volatile bool s_quit = false;
 static volatile bool s_enabled = true;
 static volatile int s_volume = 6;
 static volatile bool s_volume_dirty = true;
+static volatile bool s_duck = false;
+static float s_cur_gain = 0.0f; /* 0..1, ramps toward the target for fades */
 
 static bool ends_with_wav(const char *name) {
   size_t n = strlen(name);
@@ -116,8 +118,17 @@ static bool rate_supported(int rate) {
   return false;
 }
 
+/* Called once per grain (~23 ms): eases the port volume toward the target, so the music fades
+ * in at start-up, fades out when a game launches and never jumps. */
 static void apply_volume(int port) {
-  int v = (s_volume * SCE_AUDIO_VOLUME_0DB) / 10;
+  float target = s_duck ? 0.0f : (float)s_volume / 10.0f;
+  float step = 0.035f;
+  if (s_cur_gain < target)
+    s_cur_gain = s_cur_gain + step > target ? target : s_cur_gain + step;
+  else if (s_cur_gain > target)
+    s_cur_gain = s_cur_gain - step < target ? target : s_cur_gain - step;
+  /* perceptual curve */
+  int v = (int)(s_cur_gain * s_cur_gain * (float)SCE_AUDIO_VOLUME_0DB);
   int vol[2] = {v, v};
   sceAudioOutSetVolume(port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vol);
   s_volume_dirty = false;
@@ -133,7 +144,7 @@ static int music_thread(SceSize args, void *argp) {
   int track = 0;
 
   while (!s_quit) {
-    if (!s_enabled || s_track_count == 0) {
+    if (!s_enabled) {
       if (port >= 0) {
         sceAudioOutReleasePort(port);
         port = -1;
@@ -143,7 +154,8 @@ static int music_thread(SceSize args, void *argp) {
       continue;
     }
     Wav w;
-    if (!wav_open(s_tracks[track % s_track_count], &w) || !rate_supported(w.rate)) {
+    const char *path = s_track_count > 0 ? s_tracks[track % s_track_count] : BUNDLED_MUSIC;
+    if (!wav_open(path, &w) || !rate_supported(w.rate)) {
       if (w.f)
         fclose(w.f);
       track++;
@@ -155,7 +167,7 @@ static int music_thread(SceSize args, void *argp) {
         sceAudioOutReleasePort(port);
       port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, GRAIN, w.rate, SCE_AUDIO_OUT_MODE_STEREO);
       port_rate = port >= 0 ? w.rate : 0;
-      s_volume_dirty = true;
+      s_cur_gain = 0.0f; /* new port: fade in */
     }
     if (port < 0) {
       fclose(w.f);
@@ -163,8 +175,7 @@ static int music_thread(SceSize args, void *argp) {
       continue;
     }
     while (!s_quit && s_enabled && w.data_left > 0) {
-      if (s_volume_dirty)
-        apply_volume(port);
+      apply_volume(port);
       size_t want = (size_t)GRAIN * (size_t)w.channels * sizeof(int16_t);
       if (want > w.data_left)
         want = w.data_left;
@@ -207,6 +218,10 @@ void music_stop(void) {
   sceKernelWaitThreadEnd(s_thread, NULL, NULL);
   sceKernelDeleteThread(s_thread);
   s_thread = -1;
+}
+
+void music_duck(bool duck) {
+  s_duck = duck;
 }
 
 void music_set_enabled(bool on) {

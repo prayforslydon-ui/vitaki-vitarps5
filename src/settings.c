@@ -30,6 +30,14 @@ unsigned int accent_color(int index, unsigned char alpha) {
   return RGBA8(ACCENTS[index].r, ACCENTS[index].g, ACCENTS[index].b, alpha);
 }
 
+void accent_rgb(int index, int *r, int *g, int *b) {
+  if (index < 0 || index >= accent_count())
+    index = 0;
+  *r = ACCENTS[index].r;
+  *g = ACCENTS[index].g;
+  *b = ACCENTS[index].b;
+}
+
 const char *accent_name(int index) {
   if (index < 0 || index >= accent_count())
     index = 0;
@@ -54,6 +62,8 @@ void settings_load(Settings *s) {
   s->volume = 6;
   s->sort = SORT_RECENT;
   s->wallpaper = true;
+  s->sfx = true;
+  s->waves = true;
 
   FILE *f = fopen(SETTINGS_FILE, "r");
   if (!f)
@@ -71,6 +81,10 @@ void settings_load(Settings *s) {
       s->sort = (SortMode)value;
     else if (strcmp(key, "wallpaper") == 0)
       s->wallpaper = value != 0;
+    else if (strcmp(key, "sfx") == 0)
+      s->sfx = value != 0;
+    else if (strcmp(key, "waves") == 0)
+      s->waves = value != 0;
   }
   fclose(f);
 }
@@ -79,7 +93,7 @@ void settings_save(const Settings *s) {
   FILE *f = fopen(SETTINGS_FILE, "w");
   if (!f)
     return;
-  fprintf(f, "accent=%d\nmusic=%d\nvolume=%d\nsort=%d\nwallpaper=%d\n", s->accent, s->music ? 1 : 0,
-          s->volume, (int)s->sort, s->wallpaper ? 1 : 0);
+  fprintf(f, "accent=%d\nmusic=%d\nvolume=%d\nsort=%d\nwallpaper=%d\nsfx=%d\nwaves=%d\n", s->accent,
+          s->music ? 1 : 0, s->volume, (int)s->sort, s->wallpaper ? 1 : 0, s->sfx ? 1 : 0, s->waves ? 1 : 0);
   fclose(f);
 }
